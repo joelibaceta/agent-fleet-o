@@ -1,35 +1,38 @@
 #!/usr/bin/env bash
-# Actualiza FleetQ al último tag, reaplicando el parche del Dockerfile (claude --version)
-# y el fix de permisos de storage. Uso: ./update-fleetq.sh [vX.Y.Z]  (sin arg = último tag)
+# Actualiza FleetQ preservando nuestro fork: mergea el último tag de upstream
+# sobre la rama main (fork) y reconstruye. Uso: ./update-fleetq.sh [vX.Y.Z]
 set -euo pipefail
 cd "$(dirname "$0")"
-PHP="php -d disable_functions="""
+PHP="php -d disable_functions="
 
-echo "== fetch tags =="
-git fetch --tags --quiet origin
+echo "== fetch tags de upstream (origin) =="
+git fetch --tags origin
 TAG="${1:-$(git tag --sort=-v:refname | head -1)}"
-echo "== checkout $TAG =="
-# descartar artefactos de build que mutan solos
-git checkout -- package-lock.json public/sw.js storage/framework/disposable_domains.json docker/php/Dockerfile 2>/dev/null || true
-git checkout -B deploy "$TAG"
+BR="$(git rev-parse --abbrev-ref HEAD)"
+echo "== merge $TAG sobre $BR (conserva nuestros parches) =="
+if ! git merge --no-edit "$TAG"; then
+  echo "!! CONFLICTO con $TAG. Resuelve a mano:"
+  echo "   git status  ->  editar  ->  git add -A && git commit"
+  echo "   luego: docker compose build app horizon scheduler && docker compose up -d --force-recreate && docker compose restart nginx"
+  exit 1
+fi
 
-echo "== parche Dockerfile (claude no-fatal) =="
-sed -i "s@    && claude --version@    ; claude --version || true@" docker/php/Dockerfile
+echo "== rebuild de las 3 imágenes (app, horizon, scheduler) + recreate =="
+docker compose build app horizon scheduler
+docker compose up -d --force-recreate app horizon scheduler reverb
+docker compose restart nginx   # re-resuelve la IP de app (evita 502)
 
-echo "== rebuild + up =="
-docker compose build app
-docker compose up -d app nginx postgres redis horizon scheduler reverb
-
-echo "== composer / npm / build =="
+echo "== composer / npm / build / migrate / permisos =="
 docker compose exec -T app $PHP /usr/bin/composer install --no-interaction --optimize-autoloader
 docker compose exec -T app npm install
 docker compose exec -T app npm run build
-
-echo "== migrate + perms + clear =="
 docker compose exec -T app $PHP artisan migrate --force
 docker compose exec -T -u root app sh -c "chmod -R 0777 storage bootstrap/cache; chown -R www-data:www-data storage bootstrap/cache"
 docker compose exec -T app $PHP artisan view:clear
 docker compose exec -T app $PHP artisan config:clear
-docker compose exec -T app $PHP artisan route:clear
+docker compose restart horizon scheduler   # recargan config en memoria
+
+echo "== push del merge al fork =="
+git push fork HEAD
 
 echo "== OK: FleetQ en $(cat .version) =="
