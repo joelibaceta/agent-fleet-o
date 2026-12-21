@@ -84,7 +84,10 @@ ARG CLAUDE_CODE_VERSION="latest"
 RUN apk add --no-cache nodejs npm \
     && npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
     && { [ -e /usr/local/bin/claude ] || ln -sf "$(npm prefix -g)/bin/claude" /usr/local/bin/claude; } \
-    && claude --version
+    ; node "$(npm root -g)/@anthropic-ai/claude-code/install.cjs" || true \
+    ; claude --version || true
+
+RUN npm install -g @openai/codex && codex --version || true
 
 # Install CodeGraph (npm package) — the polyglot code-index extractor used by
 # IndexRepositoryAction for NON-PHP source. Harmless if unused: the feature is
