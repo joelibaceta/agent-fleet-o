@@ -78,7 +78,7 @@ final class LocalAgentPromptBuilder
         };
 
         return match ($agentKey) {
-            'codex' => $preamble."{$binaryPath} exec --json --full-auto{$codexMcpFlag}{$modelFlag}",
+            'codex' => $preamble."{$binaryPath} exec --json --dangerously-bypass-approvals-and-sandbox{$codexMcpFlag}{$modelFlag}",
             'claude-code' => $preamble."{$binaryPath} --print --output-format json --permission-mode dontAsk --settings "
                 .escapeshellarg(ClaudeCodeSettingsBuilder::encode($permissionSettings ?? self::defaultPermissionSettings($mcpConfig)))
                 .$claudeSessionFlag.' --strict-mcp-config --mcp-config '.escapeshellarg($mcpConfigJson).$modelFlag,
